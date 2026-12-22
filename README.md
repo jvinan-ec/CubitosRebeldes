@@ -1,145 +1,130 @@
-# Jefe VR — prototipo móvil contra el jefe
+# Cubitos Rebeldes — móvil contra el jefe VR
 
 Juego de Jonathan: **1 Quest (el jefe) + 1 móvil (el héroe)** en la
-misma WiFi. Un solo proyecto Unity, **dos APK**: uno para Quest y
-otro para el móvil. El rol se decide al compilar con un símbolo:
+misma WiFi. Un solo proyecto Unity, **dos APK**.
 
-- APK Quest → símbolo `JEFE_QUEST` (jefe, anfitrión de la partida)
-- APK móvil → símbolo `JEFE_MOVIL` (héroe, busca al jefe por WiFi)
+## Prueba real 2026-12-22 y arreglos de esta versión
 
-## Qué hace ya el prototipo
+Jonathan ya compiló e instaló los dos APK. Funcionaba: conexión
+WiFi móvil↔Quest, vidas Jefe 300 / Héroe 100, joystick y láser
+amarillo en el móvil, y Quest en inmersivo tras activar OpenXR.
 
-- Arena de 20×20 m creada por código (suelo, muros, cartel de vidas).
-- **Jefe (Quest):** cámara y manos reales por OpenXR, manos rojas
-  visibles. Ataque aplastón con el gatillo de cualquier mando o
-  golpeando hacia abajo con la mano. Vida 300.
-- **Héroe (móvil):** joystick táctil a la izquierda, arrastrar a la
-  derecha para mirar, botón DISPARO abajo a la derecha. Vida 100.
-  Cada disparo que toca al jefe le quita 10.
-- **Red LAN por UDP** (puerto 47831), sin servidores ni paquetes
-  externos: el móvil encuentra a las Quest por broadcast en la
-  misma WiFi. Posiciones 15 veces/s, vidas 4 veces/s.
-- **Fin de partida:** si el jefe llega a 0 gana el héroe; si el
-  héroe llega a 0 gana el jefe. Revancha con tecla R (Editor/móvil
-  con teclado) o gatillo en Quest.
-- En el Editor sin gafas se puede probar la lógica: al darle a Play
-  salen dos botones para elegir rol (jefe: WASD + ratón + Espacio;
-  héroe: WASD + ratón + clic).
+Fallaba: ventana negra flotante en Quest, suelo/bulto morado,
+mandos invisibles y sin efecto en Quest, joystick chiquito.
 
-## Qué NO está hecho todavía (honesto)
+Arreglos en el código:
 
-- **No hay APK compilados.** Este proyecto se preparó en un entorno
-  Linux sin Unity, así que nadie ha compilado ni probado el código
-  en un dispositivo todavía. La primera compilación puede dar
-  errores pequeños que corregiremos juntos con lo que veas.
-- Sin sonido, sin modelos bonitos (todo son cápsulas y esferas),
-  sin más de 1 héroe, sin online fuera de casa. Eso viene después
-  de que el prototipo se juegue.
+- **Rol automático:** en dispositivo, si XR está activo o es una
+  Quest → jefe; si no → héroe. Ya no dependes solo del símbolo
+  `JEFE_QUEST`/`JEFE_MOVIL` (antes, sin símbolo, el rol quedaba
+  sin elegir y salía la ventana negra 2D en VR).
+- **Sin ventana negra en Quest:** nada de OnGUI/Canvas overlay en
+  VR; las vidas van en carteles 3D en los dos muros de la arena.
+- **Manos de jefe grandes y rojas** siguiendo los mandos
+  (OpenXR / Touch Plus). Si un mando aún no da pose, la mano se
+  ve delante de ti. **Gatillo o botón principal = aplastón** con
+  anillo naranja; también golpe rápido hacia abajo.
+- **Cámara Quest** con `TrackedPoseDriver` (Input System nuevo).
+- **Entrada compatible** con Active Input Handling =
+  **Input System Package** (`InputCompat.cs`); ya no se usa el
+  `Input` antiguo que dejaba de funcionar con ese ajuste.
+- **Arena clara** a cuadros verde/crema, muros naranjas, cielo
+  claro. El héroe que ve el jefe es un **cuadrito cian con ojos
+  y cartel HEROE**; el jefe que ve el móvil es un cuadrito rojo
+  grande con corona.
+- **Joystick móvil grande y opaco**, siempre visible, y botón
+  DISPARO grande.
+- Paquetes en `Packages/manifest.json`: Input System, XR Plugin
+  Management y OpenXR.
 
-## Qué necesitas instalar en tu PC (una sola vez)
+## Ajustes de Unity que ya tienes (no tocar)
 
-1. **Unity Hub** desde unity.com/download.
-2. En Unity Hub, instala **Unity 6 LTS** (la última 6000.x que te
-   ofrezca) marcando estos módulos:
-   - **Android Build Support** (con Android SDK & NDK Tools y
-     OpenJDK que propone el propio instalador).
-   - **Microsoft Visual Studio** si no lo tienes (para editar C#;
-     opcional, sirve cualquier editor).
-3. Cuenta gratuita de Unity (Personal) e inicia sesión en Hub.
-4. En las **Quest**: modo desarrollador activado (app Meta Horizon
-   en el móvil → tu visor → Ajustes → Modo desarrollador). Sin eso
-   no se puede instalar el APK.
-5. En el **móvil**: permitir instalar APK (al abrir el archivo te
-   lo pedirá; o depuración USB si prefieres instalar por cable).
+Confirmados en tu PC el 2026-12-22:
 
-## Abrir el proyecto
+- XR Plug-in Management → Android: **OpenXR** marcado e
+  **Initialize XR on Startup** marcado.
+- OpenXR → Interaction Profiles: **Meta Quest Touch Plus
+  Controller Profile** (el de Quest 3; el Pro no hace falta).
+- OpenXR Feature Groups: **Meta Quest Support** marcado.
+- Player → Other Settings → **Active Input Handling: Input
+  System Package**.
+- Player → Other Settings → **Minimum API Level: 24** o más
+  (OpenXR no compila con 23: error `minSdkVersion 23 cannot be
+  smaller than version 24`).
+- Target Architectures: **ARM64**. Internet Access: **Require**.
 
-1. Copia la carpeta `jefe-vr` a tu PC.
-2. Unity Hub → **Add → Add project from disk** → elige `jefe-vr`.
-3. Ábrelo con Unity 6 LTS. Si avisa de que la versión no coincide
-   exactamente, acepta abrirlo con la tuya.
-4. Abre la escena `Assets/Scenes/Main.unity` (doble clic). Solo
-   tiene un objeto `Bootstrap` con el script `GameManager`; todo
-   lo demás se crea al jugar.
-   - Si la escena diera algún error al abrir (nunca se abrió en
-     Unity), crea una escena nueva vacía, añade un objeto vacío
-     llamado `Bootstrap`, arrástrale el script
-     `Assets/Scripts/GameManager.cs` y guarda como `Main`.
-5. Prueba rápida en PC: botón **Play** → elige un rol. Para probar
-   los dos a la vez en el mismo PC harían falta dos instancias;
-   lo normal es probar ya con Quest + móvil.
+## Recompilar tras hacer pull (por partes)
 
-## Configurar Quest (OpenXR) — una sola vez
+1. **Pull** en tu carpeta del proyecto (TortoiseGit → Pull).
+   - Si Git avisa de conflicto en `Packages/manifest.json` o
+     `packages-lock.json` (porque instalaste paquetes a mano),
+     elige la versión que trae el pull / la más nueva; Unity
+     reinstalará los paquetes al abrir. Tus ajustes de
+     ProjectSettings (OpenXR etc.) son locales y no se borran.
+2. Abre el proyecto en Unity y la escena `Assets/Scenes/Main`.
+   Espera a que termine de importar (barra de abajo).
+3. **APK Quest:** deja OpenXR marcado (Android). El símbolo ya
+   no es obligatorio, pero puedes dejar `JEFE_QUEST` en
+   Player → Scripting Define Symbols. File → Build Profiles →
+   Android → escena Main marcada → **Build**, guarda como
+   `CubitosRebeldes-Quest.apk` e instálalo en las Quest.
+4. **APK móvil:** desmarca **OpenXR** en XR Plug-in Management →
+   Android (para que no arranque como VR). Símbolo opcional
+   `JEFE_MOVIL`. **Build**, guarda como
+   `CubitosRebeldes-Movil.apk` e instálalo en el móvil.
+5. Al volver a compilar para Quest, marca OpenXR otra vez.
+   Ese es el único cambio entre un APK y otro.
 
-1. **Window → Package Manager → + → Add package by name**:
-   `com.unity.xr.management` y luego `com.unity.xr.openxr`.
-   (O instálalos desde la lista «Unity Registry»: XR Plugin
-   Management y OpenXR Plugin.)
-2. **Edit → Project Settings → XR Plug-in Management**: pestaña
-   **Android**, marca **OpenXR** y **Initialize XR on Startup**.
-3. En **XR Plug-in Management → OpenXR** (pestaña Android):
-   - Interaction Profiles: añade **Oculus Touch Controller Profile**.
-   - Feature Groups: marca **Meta Quest Support** si aparece
-     (puede pedir instalar el paquete Meta OpenXR; acéptalo).
-4. **File → Build Profiles** (en Unity 6; en versiones anteriores
-   File → Build Settings): plataforma **Android → Switch Platform**.
-   Añade la escena `Main` a la lista de escenas (Add Open Scenes).
-5. **Edit → Project Settings → Player → Android**:
-   - Company/Product Name: los que quieras (ej. Jonathan / Jefe VR).
-   - **Scripting Define Symbols**: escribe `JEFE_QUEST`.
-   - Other Settings → **Minimum API Level**: Android 10 (API 29) o
-     superior. **Target Architectures**: solo **ARM64**.
-   - Internet Access: **Require** (para la red local).
-6. Conecta las Quest por USB, acepta en el visor el aviso de
-   depuración, y en Build Profiles elige tu visor en **Run Device**.
-7. **Build And Run** → guarda como `JefeVR-Quest.apk`. Se instala
-   y arranca en las Quest: verás la arena y «Esperando al héroe».
+## Qué debes ver en esta prueba
 
-## Compilar el APK del móvil
-
-1. **Edit → Project Settings → Player → Android → Scripting Define
-   Symbols**: cambia `JEFE_QUEST` por `JEFE_MOVIL`.
-2. **XR Plug-in Management → Android**: desmarca **OpenXR** para
-   esta compilación (el móvil no es VR; si queda marcado, el APK
-   puede arrancar en modo VR y verse mal).
-3. **Build** (sin Run, o Build And Run con el móvil por USB) →
-   guarda como `JefeVR-Movil.apk` y pásalo al móvil para instalarlo.
-4. Recuerda: al volver a compilar para Quest, pon otra vez
-   `JEFE_QUEST` y marca OpenXR. Es el único cambio entre APK.
-
-## Primera prueba (lo que probarás tú)
-
-1. Quest y móvil en **la misma WiFi** (nada de datos móviles).
-2. Abre el juego en las Quest: arena, tus manos rojas, cartel
-   «Esperando al héroe en la WiFi...».
-3. Abre el juego en el móvil: debe poner «Conectado al jefe» y
-   verás al jefe gigante rojo; en las Quest verás al héroe azul.
-4. Muévete con el joystick, apunta con la mira `+` y dispara:
-   la vida del jefe baja de 10 en 10.
-5. En Quest, gatillo o golpe hacia abajo cerca del héroe: su vida
-   baja de 20 en 20 y en el móvil se ve el anillo naranja.
-6. Alguien llega a 0 → cartel de ganador. Gatillo en Quest para
-   la revancha.
-7. Cuéntame qué ves y qué falla (foto o captura si puedes) y
-   corregimos por partes, como con SaberLights.
+1. Misma WiFi en Quest y móvil. Abre primero el juego en Quest.
+2. **En Quest:** arena clara a cuadros, cielo claro, cartel
+   «Esperando al heroe en la WiFi...», **tus dos manos rojas
+   grandes** moviéndose con los mandos y **ninguna ventana
+   negra**. Al apretar el gatillo sale un anillo naranja en el
+   suelo aunque aún no esté el héroe.
+3. **En el móvil:** «Buscando al jefe...» y luego «Conectado al
+   jefe», joystick grande abajo a la izquierda, botón DISPARO
+   grande, y el jefe rojo con corona enfrente.
+4. Al conectar, el cartel pasa a «JEFE 300 HEROE 100». En Quest
+   verás al **cuadrito cian HEROE** moverse cuando muevas el
+   joystick del móvil: ese eres tú desde el móvil, no tu cabeza.
+5. Dispara desde el móvil apuntando al jefe: su vida baja de
+   10 en 10. En Quest, gatillo cerca del héroe: su vida baja
+   de 20 en 20 y se ve el anillo naranja en los dos.
+6. Alguien llega a 0 → cartel de ganador; gatillo en Quest
+   para la revancha.
+7. Cuéntame qué ves y qué falla (foto si puedes).
 
 ## Si algo falla
 
-- **El móvil no encuentra al jefe:** misma WiFi en los dos,
-  desactiva VPN, y prueba a abrir primero el juego en Quest.
-  Algunos routers bloquean el broadcast entre dispositivos
-  («aislamiento de clientes»): desactívalo en el router.
-- **En Quest se ve en 2D o negro:** revisa OpenXR marcado en la
-  pestaña Android y el símbolo `JEFE_QUEST`.
+- **Manos quietas delante de ti:** los mandos no dan pose;
+  revisa Touch Plus en Interaction Profiles y que los mandos
+  estén despiertos (aprieta un botón antes de abrir el juego).
+- **En Quest se ve 2D:** OpenXR sin marcar en Android.
 - **En el móvil arranca como VR:** desmarca OpenXR y recompila.
-- **Errores rojos al abrir el proyecto:** cópiame el texto exacto
-  de la consola y lo arreglo en el código.
+- **El móvil no encuentra al jefe:** misma WiFi, sin VPN,
+  abre primero Quest; algunos routers bloquean el broadcast
+  («aislamiento de clientes»).
+- **Errores rojos al abrir:** cópiame el texto exacto.
+
+## Qué NO está hecho todavía
+
+Sin sonido, sin más de 1 héroe, sin online fuera de casa.
+Personajes cuadritos básicos (ojos y corona), sin animaciones.
+Idea futura guardada (no construir aún): modo tipo Among Us
+móvil + Quest, VR como impostor y móviles como buenos.
 
 ## Estructura
 
-- `Assets/Scripts/GameManager.cs` — partida, vidas, arena, fin.
-- `Assets/Scripts/BossController.cs` — jefe Quest (XR + manos).
-- `Assets/Scripts/HeroController.cs` — héroe móvil (táctil).
-- `Assets/Scripts/LanLink.cs` — red local UDP y descubrimiento.
+- `Assets/Scripts/GameManager.cs` — partida, rol automático,
+  arena, carteles, avatares cuadrito.
+- `Assets/Scripts/BossController.cs` — jefe Quest (cámara XR,
+  manos/mandos, aplastón).
+- `Assets/Scripts/HeroController.cs` — héroe móvil (joystick,
+  disparo).
+- `Assets/Scripts/InputCompat.cs` — entrada Input System nuevo
+  y antiguo.
+- `Assets/Scripts/LanLink.cs` — red local UDP (puerto 47831).
 - `Assets/Scripts/NetUtil.cs` — formato de mensajes.
 - `Assets/Scenes/Main.unity` — escena con el objeto Bootstrap.

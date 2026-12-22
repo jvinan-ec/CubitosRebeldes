@@ -1,18 +1,20 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.XR;
 
 /// <summary>
-/// Prototipo «movil contra el jefe VR» (1 Quest + 1 movil, misma WiFi).
+/// Cubitos Rebeldes: 1 Quest (jefe) + 1 movil (heroe), misma WiFi.
 ///
-/// Rol segun compilacion:
-///   - APK de Quest  -> simbolo JEFE_QUEST  (jefe, anfitrion LAN)
-///   - APK de movil  -> simbolo JEFE_MOVIL  (heroe, cliente LAN)
-///   - En el Editor sin simbolo: botones para elegir rol y probar
-///     con dos instancias (o una instancia + un dispositivo).
+/// ROL AUTOMATICO (arreglo de la prueba del 2026-12-22):
+/// ya no depende solo de los simbolos JEFE_QUEST / JEFE_MOVIL.
+/// En un dispositivo Android: si XR esta activo o el aparato es
+/// una Quest -> JEFE; si no -> HEROE. Los simbolos quedan como
+/// pista para el Editor. Antes, si el simbolo no estaba puesto,
+/// el rol quedaba sin elegir y en Quest salia la ventana negra
+/// de botones 2D (OnGUI) flotando en VR.
 ///
-/// El jefe es la autoridad: lleva las vidas y decide el fin.
-/// Todo el escenario se crea por codigo para que la escena sea
-/// un solo objeto vacio con este script (Bootstrap).
+/// Sin Canvas ni OnGUI en Quest: las vidas van en carteles 3D
+/// de la arena. El OnGUI solo se usa en movil/Editor.
 /// </summary>
 public class GameManager : MonoBehaviour
 {
@@ -38,7 +40,7 @@ public class GameManager : MonoBehaviour
     private GameObject _bossAvatar;   // lo que ve el heroe
     private GameObject _heroAvatar;   // lo que ve el jefe
     private Transform _bossBody, _bossHead, _bossHandL, _bossHandR;
-    private TextMesh _banner;
+    private TextMesh _bannerNorth, _bannerSouth;
     private float _nextStateSync;
     private float _nextPosSync;
     private float _smashCooldownUntil;
@@ -49,15 +51,51 @@ public class GameManager : MonoBehaviour
         BuildArena();
         _link = gameObject.AddComponent<LanLink>();
         _link.OnMessage += HandleMessage;
+        StartCoroutine(DecideRole());
+    }
 
+    private IEnumerator DecideRole()
+    {
+#if UNITY_EDITOR
+        // En el Editor manda el simbolo si esta; si no, botones.
 #if JEFE_QUEST
         ChooseRole(Role.Boss);
+        yield break;
 #elif JEFE_MOVIL
         ChooseRole(Role.Hero);
+        yield break;
 #else
         if (XRSettings.isDeviceActive) ChooseRole(Role.Boss);
-        // Sin simbolo y sin XR (Editor): se elige con los botones.
+        yield break;
 #endif
+#else
+        // Dispositivo real: esperar un poco a que XR arranque.
+        float waited = 0f;
+        while (waited < 2.5f)
+        {
+            if (XRSettings.isDeviceActive || LooksLikeQuest())
+            {
+                ChooseRole(Role.Boss);
+                yield break;
+            }
+            // Un movil normal no va a activar XR: no esperar de mas
+            // si ya paso 1 segundo y no es una Quest.
+            if (waited > 1f && !LooksLikeQuest())
+                break;
+            waited += Time.deltaTime;
+            yield return null;
+        }
+        ChooseRole(XRSettings.isDeviceActive || LooksLikeQuest()
+            ? Role.Boss : Role.Hero);
+#endif
+    }
+
+    private static bool LooksLikeQuest()
+    {
+        string model = (SystemInfo.deviceModel ?? "").ToLowerInvariant();
+        string name = (SystemInfo.deviceName ?? "").ToLowerInvariant();
+        return model.Contains("quest") || model.Contains("oculus") ||
+               name.Contains("quest") || name.Contains("oculus");
     }
 
     public void ChooseRole(Role role)
@@ -68,8 +106,7 @@ public class GameManager : MonoBehaviour
         {
             _boss = gameObject.AddComponent<BossController>();
             _boss.Init(this);
-            _heroAvatar = MakeCapsule("HeroeAvatar", new Vector3(0, 0.9f, 5),
-                0.35f, 1.8f, new Color(0.2f, 0.6f, 1f));
+            _heroAvatar = BuildHeroAvatar();
             _link.StartHost();
         }
         else
@@ -85,13 +122,27 @@ public class GameManager : MonoBehaviour
 
     private void BuildArena()
     {
+        // Suelo claro a cuadros: nada de todo morado oscuro.
+        for (int x = -5; x < 5; x++)
+        for (int z = -5; z < 5; z++)
+        {
+            var tile = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            tile.name = "Suelo";
+            tile.transform.position = new Vector3(x * 2f + 1f, -0.05f, z * 2f + 1f);
+            tile.transform.localScale = new Vector3(2f, 0.1f, 2f);
+            tile.GetComponent<Renderer>().material.color =
+                (x + z) % 2 == 0
+                    ? new Color(0.55f, 0.8f, 0.45f)   // verde claro
+                    : new Color(0.92f, 0.9f, 0.8f);   // crema
+            Destroy(tile.GetComponent<Collider>());
+        }
+        // Base invisible para que el rayo del heroe tenga suelo.
         var ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
-        ground.name = "Suelo";
-        ground.transform.localScale = new Vector3(2f, 1f, 2f); // 20x20 m
-        ground.GetComponent<Renderer>().material.color =
-            new Color(0.16f, 0.18f, 0.22f);
+        ground.name = "SueloColision";
+        ground.transform.position = new Vector3(0f, -0.11f, 0f);
+        ground.transform.localScale = new Vector3(2f, 1f, 2f);
+        ground.GetComponent<Renderer>().enabled = false;
 
-        // Muros bajos para ver los limites de la arena.
         for (int i = 0; i < 4; i++)
         {
             var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -108,66 +159,110 @@ public class GameManager : MonoBehaviour
                 ? new Vector3(20f, 1f, 0.5f)
                 : new Vector3(0.5f, 1f, 20f);
             wall.GetComponent<Renderer>().material.color =
-                new Color(0.85f, 0.3f, 0.25f);
+                new Color(1f, 0.55f, 0.1f); // naranja
         }
 
         var lightGo = new GameObject("Sol");
         var light = lightGo.AddComponent<Light>();
         light.type = LightType.Directional;
-        light.intensity = 1.1f;
+        light.intensity = 1.2f;
         lightGo.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
-        RenderSettings.ambientLight = new Color(0.35f, 0.38f, 0.45f);
+        RenderSettings.ambientLight = new Color(0.6f, 0.65f, 0.7f);
 
-        var bannerGo = new GameObject("Banner");
-        bannerGo.transform.position = new Vector3(0, 5.2f, ArenaHalf);
-        bannerGo.transform.rotation = Quaternion.Euler(0, 180f, 0);
-        _banner = bannerGo.AddComponent<TextMesh>();
-        _banner.anchor = TextAnchor.MiddleCenter;
-        _banner.alignment = TextAlignment.Center;
-        _banner.characterSize = 0.22f;
-        _banner.fontSize = 64;
-        _banner.color = Color.white;
-        _banner.text = "JEFE VR";
+        _bannerNorth = MakeBanner(new Vector3(0, 5.2f, ArenaHalf), 180f);
+        _bannerSouth = MakeBanner(new Vector3(0, 5.2f, -ArenaHalf), 0f);
+    }
+
+    private static TextMesh MakeBanner(Vector3 pos, float yaw)
+    {
+        var go = new GameObject("Banner");
+        go.transform.position = pos;
+        go.transform.rotation = Quaternion.Euler(0, yaw, 0);
+        var tm = go.AddComponent<TextMesh>();
+        tm.anchor = TextAnchor.MiddleCenter;
+        tm.alignment = TextAlignment.Center;
+        tm.characterSize = 0.22f;
+        tm.fontSize = 64;
+        tm.color = new Color(0.1f, 0.1f, 0.35f);
+        tm.text = "CUBITOS REBELDES";
+        return tm;
+    }
+
+    /// <summary>Heroe tal como lo ve el jefe: cuadrito cian con ojos.</summary>
+    private GameObject BuildHeroAvatar()
+    {
+        var root = new GameObject("HeroeAvatar");
+        root.transform.position = new Vector3(0f, 0f, 5f);
+        var cyan = new Color(0.05f, 0.75f, 0.95f);
+        var body = MakeBox(root.transform, "Cuerpo",
+            new Vector3(0f, 0.85f, 0f), new Vector3(0.8f, 1.1f, 0.8f), cyan);
+        body.AddComponent<BoxCollider>();
+        MakeBox(root.transform, "Cabeza", new Vector3(0f, 1.75f, 0f),
+            new Vector3(0.65f, 0.65f, 0.65f), new Color(1f, 0.85f, 0.3f));
+        // Ojos mirando hacia -Z local (hacia el jefe al empezar).
+        MakeBox(root.transform, "OjoIzq", new Vector3(-0.16f, 1.82f, -0.34f),
+            new Vector3(0.12f, 0.18f, 0.03f), Color.black);
+        MakeBox(root.transform, "OjoDer", new Vector3(0.16f, 1.82f, -0.34f),
+            new Vector3(0.12f, 0.18f, 0.03f), Color.black);
+        MakeBox(root.transform, "PiernaIzq", new Vector3(-0.22f, 0.15f, 0f),
+            new Vector3(0.25f, 0.3f, 0.25f), new Color(0.1f, 0.2f, 0.7f));
+        MakeBox(root.transform, "PiernaDer", new Vector3(0.22f, 0.15f, 0f),
+            new Vector3(0.25f, 0.3f, 0.25f), new Color(0.1f, 0.2f, 0.7f));
+        var label = MakeBanner(Vector3.zero, 180f);
+        label.gameObject.name = "EtiquetaHeroe";
+        label.transform.SetParent(root.transform, false);
+        label.transform.localPosition = new Vector3(0f, 2.6f, 0f);
+        label.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+        label.characterSize = 0.12f;
+        label.text = "HEROE";
+        return root;
     }
 
     private void BuildBossAvatar()
     {
         _bossAvatar = new GameObject("JefeAvatar");
-        var red = new Color(0.85f, 0.2f, 0.2f);
-        _bossBody = MakeCapsule("Cuerpo", new Vector3(0, 1.7f, 0),
-            0.85f, 3.4f, red).transform;
-        _bossBody.SetParent(_bossAvatar.transform, false);
-        _bossHead = MakeSphere("Cabeza", new Vector3(0, 3.7f, 0), 0.55f,
-            new Color(0.95f, 0.75f, 0.6f)).transform;
-        _bossHead.SetParent(_bossAvatar.transform, false);
-        _bossHandL = MakeSphere("ManoIzq", new Vector3(-1.2f, 1.6f, 0),
-            0.42f, red).transform;
-        _bossHandL.SetParent(_bossAvatar.transform, false);
-        _bossHandR = MakeSphere("ManoDer", new Vector3(1.2f, 1.6f, 0),
-            0.42f, red).transform;
-        _bossHandR.SetParent(_bossAvatar.transform, false);
+        var red = new Color(0.9f, 0.18f, 0.18f);
+        _bossBody = MakeBox(_bossAvatar.transform, "Cuerpo",
+            new Vector3(0f, 1.6f, 0f), new Vector3(1.9f, 2.6f, 1.4f), red).transform;
+        _bossBody.gameObject.AddComponent<BoxCollider>();
+        _bossHead = MakeBox(_bossAvatar.transform, "Cabeza",
+            new Vector3(0f, 3.5f, 0f), new Vector3(1.1f, 1.1f, 1.1f),
+            new Color(1f, 0.8f, 0.55f)).transform;
+        MakeBox(_bossHead, "OjoIzq", new Vector3(-0.25f, 0.1f, 0.57f),
+            new Vector3(0.18f, 0.25f, 0.03f), Color.black);
+        MakeBox(_bossHead, "OjoDer", new Vector3(0.25f, 0.1f, 0.57f),
+            new Vector3(0.18f, 0.25f, 0.03f), Color.black);
+        MakeBox(_bossHead, "Corona", new Vector3(0f, 0.75f, 0f),
+            new Vector3(0.9f, 0.35f, 0.9f), new Color(1f, 0.85f, 0.1f));
+        _bossHandL = MakeSphere(_bossAvatar.transform, "ManoIzq",
+            new Vector3(-1.4f, 1.6f, 0f), 0.55f, red).transform;
+        _bossHandR = MakeSphere(_bossAvatar.transform, "ManoDer",
+            new Vector3(1.4f, 1.6f, 0f), 0.55f, red).transform;
     }
 
-    private static GameObject MakeCapsule(string name, Vector3 pos,
-        float radius, float height, Color color)
+    private static GameObject MakeBox(Transform parent, string name,
+        Vector3 localPos, Vector3 size, Color color)
     {
-        var go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+        var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
         go.name = name;
-        go.transform.position = pos;
-        go.transform.localScale = new Vector3(radius * 2f, height / 2f,
-            radius * 2f);
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = localPos;
+        go.transform.localScale = size;
         go.GetComponent<Renderer>().material.color = color;
+        Destroy(go.GetComponent<Collider>());
         return go;
     }
 
-    private static GameObject MakeSphere(string name, Vector3 pos,
-        float radius, Color color)
+    private static GameObject MakeSphere(Transform parent, string name,
+        Vector3 localPos, float radius, Color color)
     {
         var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
         go.name = name;
-        go.transform.position = pos;
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = localPos;
         go.transform.localScale = Vector3.one * (radius * 2f);
         go.GetComponent<Renderer>().material.color = color;
+        Destroy(go.GetComponent<Collider>());
         return go;
     }
 
@@ -180,7 +275,6 @@ public class GameManager : MonoBehaviour
         if (CurrentPhase == Phase.Waiting && _link.Connected)
             CurrentPhase = Phase.Playing;
 
-        // Sincronizar posiciones 15 veces por segundo.
         if (_link.Connected && Time.time >= _nextPosSync)
         {
             _nextPosSync = Time.time + 1f / 15f;
@@ -197,7 +291,6 @@ public class GameManager : MonoBehaviour
             }
         }
 
-        // El anfitrion reparte el estado autoritativo 4 veces/s.
         if (MyRole == Role.Boss && _link.Connected &&
             Time.time >= _nextStateSync)
         {
@@ -208,7 +301,7 @@ public class GameManager : MonoBehaviour
         UpdateBanner();
 
         if (CurrentPhase == Phase.Finished &&
-            (Input.GetKeyDown(KeyCode.R) ||
+            (InputCompat.KeyRDown() ||
              (MyRole == Role.Boss && _boss != null && _boss.TriggerPressed)))
         {
             if (MyRole == Role.Boss) Restart();
@@ -222,20 +315,20 @@ public class GameManager : MonoBehaviour
 
     private void UpdateBanner()
     {
-        if (_banner == null) return;
-        _banner.text = CurrentPhase switch
+        string text = CurrentPhase switch
         {
-            Phase.Waiting => _link != null ? _link.Status : "JEFE VR",
+            Phase.Waiting => _link != null ? _link.Status : "CUBITOS REBELDES",
             Phase.Playing => $"JEFE {BossHp:0}   HEROE {HeroHp:0}",
             _ => Winner == "Heroe"
-                ? "¡EL HEROE GANA!\n(R / gatillo para revancha)"
-                : "¡EL JEFE GANA!\n(R / gatillo para revancha)",
+                ? "¡EL HEROE GANA!\n(gatillo / R para revancha)"
+                : "¡EL JEFE GANA!\n(gatillo / R para revancha)",
         };
+        if (_bannerNorth != null) _bannerNorth.text = text;
+        if (_bannerSouth != null) _bannerSouth.text = text;
     }
 
     // ---------- Acciones de juego ----------
 
-    /// <summary>El heroe disparo y su rayo toco al jefe (vista local).</summary>
     public void HeroShotBoss()
     {
         if (CurrentPhase != Phase.Playing) return;
@@ -244,10 +337,12 @@ public class GameManager : MonoBehaviour
         _link.Send("SHOOT");
     }
 
-    /// <summary>El jefe aplasta con una mano en esta posicion.</summary>
     public void BossSmash(Vector3 handPos)
     {
-        if (MyRole != Role.Boss || CurrentPhase != Phase.Playing) return;
+        if (MyRole != Role.Boss) return;
+        // Aviso visual tambien en Quest: anillo donde golpeo.
+        ShowSmashRing(handPos);
+        if (CurrentPhase != Phase.Playing) return;
         if (Time.time < _smashCooldownUntil) return;
         _smashCooldownUntil = Time.time + 1.2f;
         _link.Send("SMASH|" + NetUtil.V(handPos));
@@ -259,6 +354,19 @@ public class GameManager : MonoBehaviour
                 new Vector2(heroPos.x, heroPos.z));
             if (dist <= SmashRadius) DamageHero(SmashDamage);
         }
+    }
+
+    private void ShowSmashRing(Vector3 pos)
+    {
+        var ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        ring.name = "AplastonJefe";
+        ring.transform.position = new Vector3(pos.x, 0.06f, pos.z);
+        ring.transform.localScale = new Vector3(
+            SmashRadius * 2f, 0.06f, SmashRadius * 2f);
+        ring.GetComponent<Renderer>().material.color =
+            new Color(1f, 0.45f, 0.1f);
+        Destroy(ring.GetComponent<Collider>());
+        Destroy(ring, 0.45f);
     }
 
     private void DamageBoss(float dmg)
@@ -320,7 +428,7 @@ public class GameManager : MonoBehaviour
                 {
                     Vector3 pos = NetUtil.ParseV(p[1]);
                     _heroAvatar.transform.position =
-                        new Vector3(pos.x, 0.9f, pos.z);
+                        new Vector3(pos.x, 0f, pos.z);
                     _heroAvatar.transform.rotation =
                         Quaternion.Euler(0f, NetUtil.ParseF(p[2]), 0f);
                 }
@@ -344,28 +452,34 @@ public class GameManager : MonoBehaviour
         }
     }
 
-    // ---------- HUD minimo (movil / Editor) ----------
+    // ---------- HUD: SOLO movil / Editor, nunca en Quest ----------
 
     private void OnGUI()
     {
+        if (XRSettings.isDeviceActive) return; // nada de ventana 2D en VR
         if (MyRole == Role.None)
         {
+#if UNITY_EDITOR
             GUI.Label(new Rect(20, 20, 500, 30),
-                "Prototipo Jefe VR - elige rol (solo Editor):");
+                "Cubitos Rebeldes - elige rol (solo Editor):");
             if (GUI.Button(new Rect(20, 60, 220, 50), "Soy el JEFE (Quest)"))
                 ChooseRole(Role.Boss);
             if (GUI.Button(new Rect(20, 120, 220, 50), "Soy el HEROE (movil)"))
                 ChooseRole(Role.Hero);
+#endif
             return;
         }
         if (MyRole == Role.Hero)
         {
-            GUI.Label(new Rect(20, 20, 600, 30),
+            var style = new GUIStyle(GUI.skin.label)
+            { fontSize = (int)(Screen.height * 0.035f) };
+            GUI.Label(new Rect(20, 20, Screen.width - 40, 60),
                 $"{_link.Status}   JEFE {BossHp:0}/{BossMaxHp:0}   " +
-                $"TU VIDA {HeroHp:0}/{HeroMaxHp:0}");
+                $"TU VIDA {HeroHp:0}/{HeroMaxHp:0}", style);
             if (CurrentPhase == Phase.Finished)
-                GUI.Label(new Rect(20, 50, 600, 30),
-                    Winner == "Heroe" ? "¡Has ganado!" : "El jefe te ha ganado");
+                GUI.Label(new Rect(20, 80, Screen.width - 40, 60),
+                    Winner == "Heroe" ? "¡Has ganado!" : "El jefe te ha ganado",
+                    style);
         }
     }
 }

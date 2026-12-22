@@ -1,11 +1,11 @@
 using UnityEngine;
 
 /// <summary>
-/// Heroe en movil: joystick tactil en la mitad izquierda,
-/// arrastrar en la mitad derecha para mirar, boton DISPARO
-/// abajo a la derecha. En el Editor: WASD + raton + clic.
-/// El disparo es un rayo desde el centro de la camara; si toca
-/// al jefe, avisa al anfitrion (Quest), que resta la vida.
+/// Heroe en movil: joystick tactil GRANDE y opaco en la mitad
+/// izquierda, arrastrar en la mitad derecha para mirar, boton
+/// DISPARO grande abajo a la derecha. Usa InputCompat, asi
+/// funciona con Active Input Handling = Input System Package.
+/// En el Editor: WASD + raton + clic.
 /// </summary>
 public class HeroController : MonoBehaviour
 {
@@ -31,6 +31,8 @@ public class HeroController : MonoBehaviour
         camGo.tag = "MainCamera";
         var cam = camGo.AddComponent<Camera>();
         cam.nearClipPlane = 0.05f;
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.backgroundColor = new Color(0.45f, 0.75f, 0.95f);
         camGo.AddComponent<AudioListener>();
         _camera = camGo.transform;
         _camera.SetParent(_body, false);
@@ -39,8 +41,8 @@ public class HeroController : MonoBehaviour
         var tracerGo = new GameObject("Disparo");
         _tracer = tracerGo.AddComponent<LineRenderer>();
         _tracer.positionCount = 2;
-        _tracer.startWidth = 0.03f;
-        _tracer.endWidth = 0.01f;
+        _tracer.startWidth = 0.05f;
+        _tracer.endWidth = 0.02f;
         _tracer.material = new Material(Shader.Find("Sprites/Default"));
         _tracer.startColor = Color.yellow;
         _tracer.endColor = Color.yellow;
@@ -49,10 +51,9 @@ public class HeroController : MonoBehaviour
 
     private void Update()
     {
-        Vector2 moveInput = Vector2.zero;
-
-        if (Input.touchCount > 0) moveInput = UpdateTouch();
-        else moveInput = UpdateEditor();
+        var touches = InputCompat.GetTouches();
+        Vector2 moveInput = touches.Count > 0 ? UpdateTouch(touches)
+                                              : UpdateEditor();
 
         Vector3 forward = Quaternion.Euler(0f, _yaw, 0f) * Vector3.forward;
         Vector3 right = Quaternion.Euler(0f, _yaw, 0f) * Vector3.right;
@@ -70,55 +71,52 @@ public class HeroController : MonoBehaviour
             _tracer.enabled = false;
     }
 
-    private Vector2 UpdateTouch()
+    private Vector2 UpdateTouch(System.Collections.Generic.List<InputCompat.TouchInfo> touches)
     {
-        foreach (Touch t in Input.touches)
+        foreach (var t in touches)
         {
-            bool leftHalf = t.position.x < Screen.width * 0.5f;
-            bool fireZone = t.position.x > Screen.width * 0.72f &&
-                            t.position.y < Screen.height * 0.35f;
-            switch (t.phase)
+            bool leftHalf = t.Position.x < Screen.width * 0.5f;
+            bool fireZone = t.Position.x > Screen.width * 0.72f &&
+                            t.Position.y < Screen.height * 0.38f;
+            if (t.Phase == 0)
             {
-                case TouchPhase.Began:
-                    if (fireZone) Shoot();
-                    else if (leftHalf && _joyTouchId < 0)
-                    {
-                        _joyTouchId = t.fingerId;
-                        _joyOrigin = t.position;
-                        _joyValue = Vector2.zero;
-                    }
-                    else if (_lookTouchId < 0)
-                    {
-                        _lookTouchId = t.fingerId;
-                        _lookLast = t.position;
-                    }
-                    break;
-                case TouchPhase.Moved:
-                case TouchPhase.Stationary:
-                    if (t.fingerId == _joyTouchId)
-                    {
-                        Vector2 delta = (t.position - _joyOrigin) /
-                                        (Screen.height * 0.18f);
-                        _joyValue = Vector2.ClampMagnitude(delta, 1f);
-                    }
-                    else if (t.fingerId == _lookTouchId)
-                    {
-                        Vector2 d = t.position - _lookLast;
-                        _lookLast = t.position;
-                        _yaw += d.x * 0.25f;
-                        _pitch = Mathf.Clamp(_pitch - d.y * 0.25f,
-                            -60f, 60f);
-                    }
-                    break;
-                case TouchPhase.Ended:
-                case TouchPhase.Canceled:
-                    if (t.fingerId == _joyTouchId)
-                    {
-                        _joyTouchId = -1;
-                        _joyValue = Vector2.zero;
-                    }
-                    if (t.fingerId == _lookTouchId) _lookTouchId = -1;
-                    break;
+                if (fireZone) Shoot();
+                else if (leftHalf && _joyTouchId < 0)
+                {
+                    _joyTouchId = t.Id;
+                    _joyOrigin = t.Position;
+                    _joyValue = Vector2.zero;
+                }
+                else if (_lookTouchId < 0)
+                {
+                    _lookTouchId = t.Id;
+                    _lookLast = t.Position;
+                }
+            }
+            else if (t.Phase == 1)
+            {
+                if (t.Id == _joyTouchId)
+                {
+                    Vector2 delta = (t.Position - _joyOrigin) /
+                                    (Screen.height * 0.16f);
+                    _joyValue = Vector2.ClampMagnitude(delta, 1f);
+                }
+                else if (t.Id == _lookTouchId)
+                {
+                    Vector2 d = t.Position - _lookLast;
+                    _lookLast = t.Position;
+                    _yaw += d.x * 0.25f;
+                    _pitch = Mathf.Clamp(_pitch - d.y * 0.25f, -60f, 60f);
+                }
+            }
+            else
+            {
+                if (t.Id == _joyTouchId)
+                {
+                    _joyTouchId = -1;
+                    _joyValue = Vector2.zero;
+                }
+                if (t.Id == _lookTouchId) _lookTouchId = -1;
             }
         }
         return _joyValue;
@@ -126,12 +124,11 @@ public class HeroController : MonoBehaviour
 
     private Vector2 UpdateEditor()
     {
-        _yaw += Input.GetAxis("Mouse X") * 2.5f;
-        _pitch = Mathf.Clamp(_pitch - Input.GetAxis("Mouse Y") * 2.5f,
-            -60f, 60f);
-        if (Input.GetMouseButtonDown(0)) Shoot();
-        return new Vector2(Input.GetAxis("Horizontal"),
-            Input.GetAxis("Vertical"));
+        Vector2 delta = InputCompat.MouseDelta();
+        _yaw += delta.x * 2.5f;
+        _pitch = Mathf.Clamp(_pitch - delta.y * 2.5f, -60f, 60f);
+        if (InputCompat.FireDown()) Shoot();
+        return InputCompat.MoveAxes();
     }
 
     private void Shoot()
@@ -148,7 +145,7 @@ public class HeroController : MonoBehaviour
                                Vector3.down * 0.15f);
         _tracer.SetPosition(1, end);
         _tracer.enabled = true;
-        _tracerUntil = Time.time + 0.08f;
+        _tracerUntil = Time.time + 0.12f;
     }
 
     /// <summary>Anillo de choque donde el jefe aplasto (aviso visual).</summary>
@@ -168,13 +165,31 @@ public class HeroController : MonoBehaviour
 
     private void OnGUI()
     {
-        // Boton de disparo visible y mira central (solo heroe).
-        GUI.Button(new Rect(Screen.width * 0.78f, Screen.height * 0.68f,
-            Screen.width * 0.18f, Screen.height * 0.22f), "DISPARO");
-        GUI.Label(new Rect(Screen.width / 2f - 10f,
-            Screen.height / 2f - 10f, 20f, 20f), "+");
-        if (_joyTouchId >= 0)
-            GUI.Label(new Rect(_joyOrigin.x - 30f,
-                Screen.height - _joyOrigin.y - 15f, 60f, 30f), "(  o  )");
+        // Solo movil (heroe): nada de esto se dibuja en Quest.
+        float h = Screen.height;
+        var big = new GUIStyle(GUI.skin.button) { fontSize = (int)(h * 0.045f) };
+        GUI.color = new Color(1f, 0.3f, 0.2f, 0.95f);
+        GUI.Button(new Rect(Screen.width * 0.74f, h * 0.62f,
+            Screen.width * 0.23f, h * 0.32f), "DISPARO", big);
+        GUI.color = Color.white;
+        var cross = new GUIStyle(GUI.skin.label)
+        { fontSize = (int)(h * 0.06f), alignment = TextAnchor.MiddleCenter };
+        GUI.Label(new Rect(Screen.width / 2f - 30f, h / 2f - 30f, 60f, 60f),
+            "+", cross);
+
+        // Joystick: base grande siempre visible + palanca opaca.
+        Vector2 basePos = _joyTouchId >= 0
+            ? _joyOrigin
+            : new Vector2(Screen.width * 0.16f, h * 0.22f);
+        float baseR = h * 0.16f;
+        GUI.color = new Color(1f, 1f, 1f, 0.35f);
+        GUI.Box(new Rect(basePos.x - baseR, h - basePos.y - baseR,
+            baseR * 2f, baseR * 2f), "");
+        Vector2 knob = basePos + _joyValue * baseR * 0.7f;
+        float knobR = h * 0.07f;
+        GUI.color = new Color(0.1f, 0.8f, 1f, 0.95f);
+        GUI.Box(new Rect(knob.x - knobR, h - knob.y - knobR,
+            knobR * 2f, knobR * 2f), "");
+        GUI.color = Color.white;
     }
 }
